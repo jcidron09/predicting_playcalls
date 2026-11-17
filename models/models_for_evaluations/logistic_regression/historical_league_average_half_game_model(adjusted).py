@@ -1,0 +1,153 @@
+import sklearn as sk
+import pandas as pd
+import numpy as np
+from pathlib import Path
+from sklearn.calibration import calibration_curve
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss, brier_score_loss
+
+
+# Runs the regression
+# Performs the requisite calculations, and saves the model to evaluations
+def run_model():
+    ROOT = Path(__file__).resolve().parents[3]
+    df = pd.read_parquet(ROOT / "data" / "wrangled_df_adjusted.parquet")
+
+    df = df.drop(columns = ['game_half', 'game_seconds_remaining'])
+    #MODEL SPECIFIC
+    bulk_columns = [*df.columns[df.columns.str.startswith("historical_")].tolist(),
+        *df.columns[df.columns.str.startswith("league_average_")].tolist(),
+        *df.columns[df.columns.str.startswith("half_")].tolist(),
+        *df.columns[df.columns.str.startswith("game_")].tolist(),
+        *df.columns[df.columns.str.startswith("adjusted_historical_")].tolist(),
+        *df.columns[df.columns.str.startswith("adjusted_league_average_")].tolist(),
+        *df.columns[df.columns.str.startswith("adjusted_half_")].tolist(),
+        *df.columns[df.columns.str.startswith("adjusted_game_")].tolist()
+    ]
+
+    base_features = [
+        "yardline_100",
+        "score_differential",
+        "posteam_timeouts_remaining",
+        "defteam_timeouts_remaining",
+        "is_second_half",
+        "no_huddle",
+        "goal_to_go",
+        "two_minute_drill",
+        "week",
+        "half",
+        "qtr",
+        *bulk_columns
+    ]
+
+
+    # Only the logistic model gets the clock flags
+    clock_features = ["is_4_minute", "is_2_minute"]
+
+    X_logit = pd.get_dummies(
+        df[base_features + clock_features + ["down", "distance_bucket"]],
+        columns=["down", "distance_bucket"],
+        drop_first=True,
+        dtype=int,
+    )
+    X_tree = df[base_features + ["down", "ydstogo"]]
+
+    print(X_logit.shape)
+    y = df["is_pass"]
+
+    train_mask = df['season'].between(2017, 2024)
+    test_mask = df['season'] == 2025
+
+    X_logit_train = X_logit[train_mask]
+    X_logit_test = X_logit[test_mask]
+
+    y_train = y[train_mask]
+    y_test = y[test_mask]
+
+    #Similar Scales for logisitic regression
+    continuous_features = ["yardline_100", "score_differential", "posteam_timeouts_remaining",
+                          "defteam_timeouts_remaining"] + bulk_columns
+    scaler = StandardScaler()
+    scaler.fit(X_logit_train[continuous_features])
+
+    X_logit_train_scaled = X_logit_train.copy()
+    X_logit_train_scaled[continuous_features] = scaler.transform(X_logit_train[continuous_features])
+
+    X_logit_test_scaled = X_logit_test.copy()
+    X_logit_test_scaled[continuous_features] = scaler.transform(X_logit_test[continuous_features])
+
+    #Actually ftting the model
+    lgr = LogisticRegression(max_iter=100000)
+    lgr.fit(X_logit_train_scaled, y_train)
+
+    probs = lgr.predict_proba(X_logit_test_scaled)[:, 1]
+    model_logloss = log_loss(y_test, probs)
+    model_brier = brier_score_loss(y_test, probs)
+
+
+    base_rate = y_train.mean()
+    base_probs = np.full(len(y_test), base_rate)
+
+    base_logloss = log_loss(y_test, base_probs)
+    base_brier = brier_score_loss(y_test, base_probs)
+
+    #probs columns
+    p_play_type = np.where(y_test == 1, probs, 1 - probs)
+    surprise = -np.log2(p_play_type)
+    test_df = df[test_mask].copy()
+
+    test_df['p_actual'] = p_play_type
+    test_df['predicted_play'] = test_df['p_actual'].map(lambda x: 'pass' if x >= 0.5 else 'run')
+
+    correct = test_df['predicted_play'] == test_df['play_type']
+    test_df['correct'] = test_df['predicted_play'] == test_df['play_type']
+    test_df['surprise'] = surprise
+
+    drive_summary_t = test_df.groupby(['nflverse_game_id', 'drive']).agg(
+        posteam=('posteam', 'first'),
+        n_plays=('surprise', 'size'),
+        n_correct_plays=('correct', 'sum'),
+        percent_correct=('correct', 'mean'),
+    ).reset_index()
+
+    drive_summary_t = drive_summary_t[drive_summary_t["n_plays"] > 3]
+
+    model_name = 'baseline + historical + league average + half + game (adjusted)'
+    model_type = 'Logistic Regression'
+    features_used = 'base features + clock_features + down/distance + historical_ + league_average_ + half_ + game_ + adjusted_historical_ + adjusted_league_average_ + adjusted_half_ + adjusted_game_'
+    accuracy = round(test_df['correct'].mean() * 100, 2)
+    accuracy = round(test_df['correct'].mean() * 100, 2)
+    best_drive_correct_count = drive_summary_t.sort_values('n_correct_plays', ascending= False)['n_correct_plays'].iloc[0]
+    total_correct_plays = test_df['correct'].sum()
+
+    experiment_results = pd.read_parquet(ROOT / "results" / "experiment_results.parquet").astype(object)
+
+
+    new_result = {
+        'model_name': model_name,
+        'features_used': features_used,
+        'model_type': model_type,
+        'baseline_logloss': base_logloss,
+        'model_logloss': model_logloss,
+        'logloss_improvement': base_logloss - model_logloss,
+        'baseline_brier': base_brier,
+        'model_brier': model_brier,
+        'brier_improvement': base_brier - model_brier,
+        'accuracy' : accuracy,
+        'best_drive_correct_count' : best_drive_correct_count,
+        'total_correct_plays' : total_correct_plays
+    }
+
+    existing = (
+        (experiment_results['model_name'] == new_result['model_name'])
+        & (experiment_results['model_type'] == new_result['model_type'])
+    )
+
+    if existing.any():
+        experiment_results.loc[existing] = list(new_result.values())
+    else:
+        experiment_results.loc[len(experiment_results)] = list(new_result.values())
+
+    experiment_results.to_parquet(ROOT / "results" / "experiment_results.parquet", index=False)
