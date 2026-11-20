@@ -38,9 +38,19 @@ def run_model():
         "week",
         "half",
         "qtr",
+        "division_game",
+        "out_of_conference_game",
+        "is_dome",
+        "is_outdoors",
+        "is_turf",
+        "is_grass",
+        "is_neutral",
+        "is_home_team",
+        "wind",
         *df.columns[df.columns.str.startswith("num_off_")].tolist(),
         *df.columns[df.columns.str.startswith("num_def_")].tolist(),
         *df.columns[df.columns.str.startswith("formation_")].tolist(),
+        *df.columns[df.columns.str.startswith("weather_")].tolist(),
         *bulk_columns
     ]
 
@@ -56,26 +66,44 @@ def run_model():
     )
     X_tree = df[base_features + ["down", "ydstogo"]]
 
-    print(X_logit.shape)
-    y = df["is_pass"]
-
-    train_mask = df['season'].between(2017, 2024)
+    y = df["is_pass"] 
+    
+    tune_mask = df['season'].between(2017, 2023)
+    validation_mask = df['season'] == 2024
     test_mask = df['season'] == 2025
 
-    X_logit_train = X_logit[train_mask]
-    X_logit_test = X_logit[test_mask]
+    train_mask = df['season'].between(2017, 2024)
 
-    y_train = y[train_mask]
+    X_logit_tune = X_logit[tune_mask]
+    X_logit_validation = X_logit[validation_mask]
+    X_logit_test = X_logit[test_mask]
+    X_logit_train = X_logit[train_mask]
+
+    y_tune = y[tune_mask]
+    y_validation = y[validation_mask]
     y_test = y[test_mask]
+    y_train = y[train_mask]
 
     #Similar Scales for logisitic regression
     continuous_features = ["yardline_100", "score_differential", "posteam_timeouts_remaining",
-                          "defteam_timeouts_remaining"] + [*df.columns[df.columns.str.startswith("historical_")].tolist(),
-                              *df.columns[df.columns.str.startswith("league_average_")].tolist(),
-                              *df.columns[df.columns.str.startswith("half_")].tolist(),
-                              *df.columns[df.columns.str.startswith("adjusted_historical_")].tolist(),
-                              *df.columns[df.columns.str.startswith("adjusted_league_average_")].tolist(),
-                              *df.columns[df.columns.str.startswith("adjusted_half_")].tolist()]
+                          "defteam_timeouts_remaining",  "half_seconds_remaining", "wind", *bulk_columns]
+    tune_scaler = StandardScaler()
+    tune_scaler.fit(X_logit_tune[continuous_features])
+
+    X_logit_tune_scaled = X_logit_tune.copy()
+    X_logit_tune_scaled[continuous_features] = tune_scaler.transform(X_logit_tune[continuous_features])
+
+    X_logit_validation_scaled = X_logit_validation.copy()
+    X_logit_validation_scaled[continuous_features] = tune_scaler.transform(X_logit_validation[continuous_features])
+
+    best_C, best_loss = 1.0, float("inf")
+    for C in np.logspace(-4, 2, 13):
+        model = LogisticRegression(C=C, max_iter=100000)
+        model.fit(X_logit_tune_scaled, y_tune)
+        loss = log_loss(y_validation, model.predict_proba(X_logit_validation_scaled)[:, 1])
+        if loss < best_loss:
+            best_C, best_loss = C, loss
+            
     scaler = StandardScaler()
     scaler.fit(X_logit_train[continuous_features])
 
@@ -86,7 +114,7 @@ def run_model():
     X_logit_test_scaled[continuous_features] = scaler.transform(X_logit_test[continuous_features])
 
     #Actually ftting the model
-    lgr = LogisticRegression(max_iter=100000)
+    lgr = LogisticRegression(C = best_C, max_iter=100000)
     lgr.fit(X_logit_train_scaled, y_train)
 
     probs = lgr.predict_proba(X_logit_test_scaled)[:, 1]
@@ -157,3 +185,4 @@ def run_model():
         experiment_results.loc[len(experiment_results)] = list(new_result.values())
 
     experiment_results.to_parquet(ROOT / "results" / "experiment_results.parquet", index=False)
+    return correct

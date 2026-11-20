@@ -13,8 +13,12 @@ from sklearn.metrics import log_loss, brier_score_loss
 # Performs the requisite calculations, and saves the model to evaluations
 def run_model():
     ROOT = Path(__file__).resolve().parents[3]
-    df = pd.read_parquet(ROOT / "data" / "wrangled_df.parquet")
-
+    df = pd.read_parquet(ROOT / "data" / "wrangled_df_adjuted.parquet")
+    
+    bulk_columns = [*df.columns[df.columns.str.startswith("historical_")].tolist(),
+        *df.columns[df.columns.str.startswith("league_average_")].tolist(),
+        *df.columns[df.columns.str.startswith("half_")].tolist()]
+    
     # Shared by both models
     base_features = [
         "yardline_100",
@@ -28,12 +32,20 @@ def run_model():
         "week",
         "half",
         "qtr",
+        "division_game",
+        "out_of_conference_game",
+        "is_dome",
+        "is_outdoors",
+        "is_turf",
+        "is_grass",
+        "is_neutral",
+        "is_home_team",
+        "wind",
         *df.columns[df.columns.str.startswith("num_off_")].tolist(),
         *df.columns[df.columns.str.startswith("num_def_")].tolist(),
         *df.columns[df.columns.str.startswith("formation_")].tolist(),
-        *df.columns[df.columns.str.startswith("historical_")].tolist(),
-        *df.columns[df.columns.str.startswith("league_average_")].tolist(),
-        *df.columns[df.columns.str.startswith("half_")].tolist()
+        *df.columns[df.columns.str.startswith("weather_")].tolist(),
+        *bulk_columns
     ]
 
 
@@ -43,18 +55,50 @@ def run_model():
 
     y = df["is_pass"]
 
-    train_mask = df['season'].between(2017, 2024)
+    # 2017-2023 tunes the model, 2024 picks the tree count, 2025 is the untouched test season
+    tune_mask = df['season'].between(2017, 2023)
+    validation_mask = df['season'] == 2024
     test_mask = df['season'] == 2025
 
-    X_tree_train = X_tree[train_mask]
+    # The final model is refit on 2017-2024 once the tree count is chosen
+    train_mask = df['season'].between(2017, 2024)
+
+    X_tree_tune = X_tree[tune_mask]
+    X_tree_validation = X_tree[validation_mask]
     X_tree_test = X_tree[test_mask]
+    X_tree_train = X_tree[train_mask]
 
-    y_train = y[train_mask]
+    y_tune = y[tune_mask]
+    y_validation = y[validation_mask]
     y_test = y[test_mask]
+    y_train = y[train_mask]
 
-    #Actually ftting the model
-    playcall_tree = xgb.XGBClassifier(tree_method="hist", early_stopping_rounds=2)
-    playcall_tree.fit(X_tree_train, y_train, eval_set= [(X_tree_test, y_test)])
+    # Hyperparameters selected by logloss on the 2024 validation season
+    tree_params = {
+        "tree_method": "hist",
+        "learning_rate": 0.02,
+        "max_depth": 8,
+        "min_child_weight": 5,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "colsample_bylevel": 1.0,
+        "reg_lambda": 1,
+        "reg_alpha": 1,
+        "gamma": 0.1,
+        "eval_metric": "logloss",
+        "n_jobs": -1,
+    }
+
+    # Find the best number of trees on the 2024 validation season
+    search_tree = xgb.XGBClassifier(**tree_params, n_estimators=5000, early_stopping_rounds=200)
+    search_tree.fit(X_tree_tune, y_tune, eval_set=[(X_tree_validation, y_validation)], verbose=False)
+
+    # Refit on 2017-2024, scaling the tree count for the extra season of data
+    best_iteration = search_tree.best_iteration + 1
+    final_trees = int(best_iteration * 1.1)
+
+    playcall_tree = xgb.XGBClassifier(**tree_params, n_estimators=final_trees)
+    playcall_tree.fit(X_tree_train, y_train, verbose=False)
 
     probs = playcall_tree.predict_proba(X_tree_test)[:, 1]
     model_logloss = log_loss(y_test, probs)
@@ -124,3 +168,4 @@ def run_model():
         experiment_results.loc[len(experiment_results)] = list(new_result.values())
 
     experiment_results.to_parquet(ROOT / "results" / "experiment_results.parquet", index=False)
+    return correct
