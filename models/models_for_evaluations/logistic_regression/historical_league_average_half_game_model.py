@@ -84,7 +84,7 @@ def run_model():
 
     #Similar Scales for logisitic regression
     continuous_features = ["yardline_100", "score_differential", "posteam_timeouts_remaining",
-                          "defteam_timeouts_remaining",  "half_seconds_remaining", "wind", *bulk_columns]
+                          "defteam_timeouts_remaining", "wind", *bulk_columns]
     tune_scaler = StandardScaler()
     tune_scaler.fit(X_logit_tune[continuous_features])
 
@@ -132,7 +132,8 @@ def run_model():
     test_df = df[test_mask].copy()
 
     test_df['p_actual'] = p_play_type
-    test_df['predicted_play'] = test_df['p_actual'].map(lambda x: 'pass' if x >= 0.5 else 'run')
+    test_df['p_model'] = probs
+    test_df['predicted_play'] = test_df['p_model'].map(lambda x: 'pass' if x >= 0.5 else 'run')
 
     correct = test_df['predicted_play'] == test_df['play_type']
     test_df['correct'] = test_df['predicted_play'] == test_df['play_type']

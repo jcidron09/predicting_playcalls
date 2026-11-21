@@ -118,13 +118,15 @@ def run_model():
 
     base_logloss = log_loss(y_test, base_probs)
     base_brier = brier_score_loss(y_test, base_probs)
+    
     #probs columns
     p_play_type = np.where(y_test == 1, probs, 1 - probs)
     surprise = -np.log2(p_play_type)
     test_df = df[test_mask].copy()
 
     test_df['p_actual'] = p_play_type
-    test_df['predicted_play'] = test_df['p_actual'].map(lambda x: 'pass' if x >= 0.5 else 'run')
+    test_df['p_model'] = probs
+    test_df['predicted_play'] = test_df['p_model'].map(lambda x: 'pass' if x >= 0.5 else 'run')
 
     correct = test_df['predicted_play'] == test_df['play_type']
     test_df['correct'] = test_df['predicted_play'] == test_df['play_type']

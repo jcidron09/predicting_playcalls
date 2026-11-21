@@ -13,7 +13,7 @@ from sklearn.metrics import log_loss, brier_score_loss
 # Performs the requisite calculations, and saves the model to evaluations
 def run_model():
     ROOT = Path(__file__).resolve().parents[3]
-    df = pd.read_parquet(ROOT / "data" / "wrangled_df_adjuted.parquet")
+    df = pd.read_parquet(ROOT / "data" / "wrangled_df_adjusted.parquet")
     
     bulk_columns = [*df.columns[df.columns.str.startswith("historical_")].tolist(),
         *df.columns[df.columns.str.startswith("league_average_")].tolist(),
@@ -104,20 +104,20 @@ def run_model():
     model_logloss = log_loss(y_test, probs)
     model_brier = brier_score_loss(y_test, probs)
 
-
     base_rate = y_train.mean()
     base_probs = np.full(len(y_test), base_rate)
 
     base_logloss = log_loss(y_test, base_probs)
     base_brier = brier_score_loss(y_test, base_probs)
-
+    
     #probs columns
     p_play_type = np.where(y_test == 1, probs, 1 - probs)
     surprise = -np.log2(p_play_type)
     test_df = df[test_mask].copy()
 
     test_df['p_actual'] = p_play_type
-    test_df['predicted_play'] = test_df['p_actual'].map(lambda x: 'pass' if x >= 0.5 else 'run')
+    test_df['p_model'] = probs
+    test_df['predicted_play'] = test_df['p_model'].map(lambda x: 'pass' if x >= 0.5 else 'run')
 
     correct = test_df['predicted_play'] == test_df['play_type']
     test_df['correct'] = test_df['predicted_play'] == test_df['play_type']
