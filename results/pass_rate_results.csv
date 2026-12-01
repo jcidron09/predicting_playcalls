@@ -1,0 +1,23 @@
+model_type,model_name,source_file,n_test_plays,actual_pass_rate,predicted_pass_rate,predicted_pass_share,predicted_minus_actual
+Logistic Regression,baseline,base_model.py,31385,0.5693802772024853,0.5659644580058913,0.6096542934522862,-0.00341581919659395
+Logistic Regression,baseline + historical + league average + game (adjusted),historical_league_average_game_model(adjusted).py,31385,0.5693802772024853,0.5687091812111666,0.6068185438903935,-0.0006710959913186487
+Logistic Regression,baseline + historical + league average + game,historical_league_average_game_model.py,31385,0.5693802772024853,0.5686621277929603,0.6110562370559184,-0.0007181494095249707
+Logistic Regression,baseline + historical + league average + half + game (adjusted),historical_league_average_half_game_model(adjusted).py,31385,0.5693802772024853,0.5681333024087101,0.6067866815357655,-0.001246974793775224
+Logistic Regression,baseline + historical + league average + half + game,historical_league_average_half_game_model.py,31385,0.5693802772024853,0.5672608448577112,0.6115341723753386,-0.002119432344774075
+Logistic Regression,baseline + historical + league average + half (adjusted),historical_league_average_half_model(adjusted).py,31385,0.5693802772024853,0.5680369009999391,0.6054166002867611,-0.0013433762025462093
+Logistic Regression,baseline + historical + league average + half,historical_league_average_half_model.py,31385,0.5693802772024853,0.5680441250516104,0.6103871276087303,-0.001336152150874903
+Logistic Regression,baseline + historical + league average (adjusted),historical_league_average_model(adjusted).py,31385,0.5693802772024853,0.5691379679618304,0.6065955074079975,-0.00024230924065493653
+Logistic Regression,baseline + historical + league average,historical_league_average_model.py,31385,0.5693802772024853,0.568809843349753,0.6109606499920344,-0.000570433852732255
+Logistic Regression,baseline + historical (adjusted),historical_model(adjusted).py,31385,0.5693802772024853,0.5671318218307606,0.6081886251393978,-0.002248455371724689
+Logistic Regression,baseline + historical,historical_model.py,31385,0.5693802772024853,0.5669810523180834,0.6103871276087303,-0.002399224884401918
+XGBoost,baseline,base_model.py,31385,0.5693802772024853,0.5684457421302795,0.5868089851840051,-0.0009345350722057555
+XGBoost,baseline + historical + league average + game (adjusted),historical_league_average_game_model(adjusted).py,31385,0.5693802772024853,0.5707533359527588,0.5927035207901864,0.0013730587502734926
+XGBoost,baseline + historical + league average + game,historical_league_average_game_model.py,31385,0.5693802772024853,0.5677520632743835,0.5869364346025171,-0.0016282139281017516
+XGBoost,baseline + historical + league average + half + game (adjusted),historical_league_average_half_game_model(adjusted).py,31385,0.5693802772024853,0.5729539394378662,0.5957941691891031,0.0035736622353809144
+XGBoost,baseline + historical + league average + half + game,historical_league_average_half_game_model.py,31385,0.5693802772024853,0.5672531127929688,0.5871276087302851,-0.0021271644095165465
+XGBoost,baseline + historical + league average + half (adjusted),historical_league_average_half_model(adjusted).py,31385,0.5693802772024853,0.5724348425865173,0.5930221443364665,0.0030545653840320375
+XGBoost,baseline + historical + league average + half,historical_league_average_half_model.py,31385,0.5693802772024853,0.5686450600624084,0.5873187828580532,-0.0007352171400768492
+XGBoost,baseline + historical + league average (adjusted),historical_league_average_model(adjusted).py,31385,0.5693802772024853,0.5714126825332642,0.5911422654134141,0.0020324053307788637
+XGBoost,baseline + historical + league average,historical_league_average_model.py,31385,0.5693802772024853,0.5678778886795044,0.586522223992353,-0.001502388522980902
+XGBoost,baseline + historical (adjusted),historical_model(adjusted).py,31385,0.5693802772024853,0.5700203776359558,0.5875736816950773,0.000640100433470514
+XGBoost,baseline + historical,historical_model.py,31385,0.5693802772024853,0.5685681104660034,0.5880834793691254,-0.0008121667364818785

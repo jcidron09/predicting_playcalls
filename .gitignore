@@ -1,5 +1,6 @@
-/data
 .DS_Store
 .vscode
 __pycache__/
 .venv/
+pbp_raw.parquet
+prt_raw.parquet

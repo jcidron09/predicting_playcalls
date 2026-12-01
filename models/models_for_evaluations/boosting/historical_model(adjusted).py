@@ -1,24 +1,47 @@
-import sklearn as sk
+#Imports
 import pandas as pd
 import numpy as np
 from pathlib import Path
-import matplotlib.pyplot as plt
-from sklearn.calibration import calibration_curve
-import matplotlib.pyplot as plt
 import xgboost as xgb
+from joblib import dump, load
 from sklearn.metrics import log_loss, brier_score_loss
 
 
 # Runs the regression
 # Performs the requisite calculations, and saves the model to evaluations
-def run_model():
+def run_model(use_dumped_model=False):
     ROOT = Path(__file__).resolve().parents[3]
+    #pull df
     df = pd.read_parquet(ROOT / "data" / "wrangled_df_adjusted.parquet")
 
     bulk_columns = [*df.columns[df.columns.str.startswith("historical_")].tolist(),
             *df.columns[df.columns.str.startswith("adjusted_historical_")].tolist()]
 
-    # Shared by both models
+    # Weather features produced by wrangle_data_adjusted.
+    # The weather_* indicator columns are already in base_features through the
+    # prefix filter; encode the categorical weather columns here.
+    weather_numeric = [
+        "is_indoor",
+        "wind_mph",
+        "wind_missing",
+        "temperature",
+        "temp_missing",
+    ]
+    weather_categorical = ["weather_type", "wind_tier"]
+    weather_features = pd.concat(
+        [
+            df[weather_numeric],
+            pd.get_dummies(
+                df[weather_categorical],
+                columns=weather_categorical,
+                drop_first=True,
+                dtype=int,
+            ),
+        ],
+        axis=1,
+    )
+
+    #Features shared by all models 
     base_features = [
         "yardline_100",
         "score_differential",
@@ -49,10 +72,15 @@ def run_model():
     ]
 
 
-    # Only the logistic model gets the clock flags
-    clock_features = ["is_4_minute", "is_2_minute"]
-    X_tree = df[base_features + ["down", "ydstogo"]]
+    # weather_type is categorical and is one-hot encoded in weather_features
+    model_base_features = [c for c in base_features if c != "weather_type"]
 
+    X_tree = pd.concat(
+        [df[model_base_features + ["down", "ydstogo"]], weather_features],
+        axis=1,
+    )
+
+    #output
     y = df["is_pass"]
 
     # 2017-2023 tunes the model, 2024 picks the tree count, 2025 is the untouched test season
@@ -63,11 +91,13 @@ def run_model():
     # The final model is refit on 2017-2024 once the tree count is chosen
     train_mask = df['season'].between(2017, 2024)
 
+    #Setting up tune, validation, train, test X's
     X_tree_tune = X_tree[tune_mask]
     X_tree_validation = X_tree[validation_mask]
     X_tree_test = X_tree[test_mask]
     X_tree_train = X_tree[train_mask]
 
+    #Setting up tune, validation, train, test Y's
     y_tune = y[tune_mask]
     y_validation = y[validation_mask]
     y_test = y[test_mask]
@@ -89,31 +119,50 @@ def run_model():
         "n_jobs": -1,
     }
 
-    # Find the best number of trees on the 2024 validation season
-    search_tree = xgb.XGBClassifier(**tree_params, n_estimators=5000, early_stopping_rounds=200)
-    search_tree.fit(X_tree_tune, y_tune, eval_set=[(X_tree_validation, y_validation)], verbose=False)
+    #Dumps Model so it doesn't have to be trained from scratch every time
+    current_file = Path(__file__).resolve()
+    saved_model_name = f"{current_file.stem}.joblib"
+    target_dir = current_file.parents[1] / "dumped_models" / "XGBoost"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    model_path = target_dir / saved_model_name
 
-    # Refit on 2017-2024, scaling the tree count for the extra season of data
-    best_iteration = search_tree.best_iteration + 1
-    final_trees = int(best_iteration * 1.1)
+    if use_dumped_model and model_path.exists():
+        #Load the trained model instead of retraining
+        playcall_tree = load(model_path)
+    else:
+        # Find the best number of trees on the 2024 validation season
+        search_tree = xgb.XGBClassifier(**tree_params, n_estimators=5000, early_stopping_rounds=200)
+        search_tree.fit(X_tree_tune, y_tune, eval_set=[(X_tree_validation, y_validation)], verbose=False)
 
-    playcall_tree = xgb.XGBClassifier(**tree_params, n_estimators=final_trees)
-    playcall_tree.fit(X_tree_train, y_train, verbose=False)
+        # Refit on 2017-2024, scaling the tree count for the extra season of data
+        best_iteration = search_tree.best_iteration + 1
+        final_trees = int(best_iteration * 1.1)
 
+        #Final model to fit
+        playcall_tree = xgb.XGBClassifier(**tree_params, n_estimators=final_trees)
+        playcall_tree.fit(X_tree_train, y_train, verbose=False)
+        #Dumps Model so it doesn't have to be trained from scratch every time
+        dump(playcall_tree, model_path)
+
+    #Prediction Probablities and scores
     probs = playcall_tree.predict_proba(X_tree_test)[:, 1]
     model_logloss = log_loss(y_test, probs)
     model_brier = brier_score_loss(y_test, probs)
 
 
+    #Finding base model, probability, and scores
     base_rate = y_train.mean()
     base_probs = np.full(len(y_test), base_rate)
 
     base_logloss = log_loss(y_test, base_probs)
     base_brier = brier_score_loss(y_test, base_probs)
 
-    #probs columns
+    #probs columns for final saving and testing
+    #surprise uses -log2(p) to compute how "surprising" 
+    # how unexpected the play-type was. [NOT USED ON FINAL]
     p_play_type = np.where(y_test == 1, probs, 1 - probs)
     surprise = -np.log2(p_play_type)
+    #Creating test_df for aggregating later
     test_df = df[test_mask].copy()
 
     test_df['p_actual'] = p_play_type
@@ -124,6 +173,7 @@ def run_model():
     test_df['correct'] = test_df['predicted_play'] == test_df['play_type']
     test_df['surprise'] = surprise
 
+    #Final df for saving analytics
     drive_summary_t = test_df.groupby(['nflverse_game_id', 'drive']).agg(
         posteam=('posteam', 'first'),
         n_plays=('surprise', 'size'),
@@ -133,16 +183,20 @@ def run_model():
 
     drive_summary_t = drive_summary_t[drive_summary_t["n_plays"] > 3]
 
+    #Variables to save the model
     model_name = 'baseline + historical (adjusted)'
     model_type = 'XGBoost'
-    features_used = 'base features + down/ydstogo + historical_ + adjusted_historical_'
+    features_used = 'base features + weather + down/ydstogo + historical_ + adjusted_historical_'
     accuracy = round(test_df['correct'].mean() * 100, 2)
     best_drive_correct_count = drive_summary_t.sort_values('n_correct_plays', ascending= False)['n_correct_plays'].iloc[0]
     total_correct_plays = test_df['correct'].sum()
 
+    #Saving the model results
+    #Getting the results
     experiment_results = pd.read_parquet(ROOT / "results" / "experiment_results.parquet").astype(object)
 
 
+    #New instance to save
     new_result = {
         'model_name': model_name,
         'features_used': features_used,
@@ -158,6 +212,7 @@ def run_model():
         'total_correct_plays' : total_correct_plays
     }
 
+    #Does it already exist?
     existing = (
         (experiment_results['model_name'] == new_result['model_name'])
         & (experiment_results['model_type'] == new_result['model_type'])
@@ -168,5 +223,17 @@ def run_model():
     else:
         experiment_results.loc[len(experiment_results)] = list(new_result.values())
 
+    #Save it to the correct place
     experiment_results.to_parquet(ROOT / "results" / "experiment_results.parquet", index=False)
-    return correct
+    
+    
+    return {
+        "correct": correct,
+        "y_test": y_test,
+        "probs": probs,
+        "play_type": test_df["play_type"],
+        "predicted_play": test_df["predicted_play"],
+        "model_name": model_name,
+        "model_type": model_type,
+        "source_file": Path(__file__).stem,
+    }
