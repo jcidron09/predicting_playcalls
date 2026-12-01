@@ -12,7 +12,14 @@ Tested with Python 3.14.7.
 
 ## Data
 
-The models read `data/wrangled_df_adjusted.parquet`. Make sure the file is present, or regenerate it with `wrangle_data_adjusted.ipynb`, `RUN_DATA_WRANGLER = True` in `evaluator.ipynb`, or `python evaluator.py --run-data-wrangler`.
+The raw play-by-play data is `data/pbp_raw.parquet` (~192 MB), which is tracked with **Git LFS**. After cloning, make sure Git LFS is installed and pull the actual file (otherwise you will only have the small pointer file):
+
+```bash
+git lfs install
+git lfs pull
+```
+
+The models read `data/wrangled_df_adjusted.parquet`, which is committed to the repo. To regenerate it, run `wrangle_data_adjusted.ipynb`, set `RUN_DATA_WRANGLER = True` in `evaluator.ipynb`, or run `python evaluator.py --run-data-wrangler`. The wrangler re-downloads the source data and rewrites both `data/pbp_raw.parquet` and `data/prt_raw.parquet` (the latter is not tracked, since it can be rebuilt).
 
 ## Trained models
 
