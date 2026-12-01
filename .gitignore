@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 pbp_raw.parquet
 prt_raw.parquet
+full_stats_weather_comparison.ipynb
