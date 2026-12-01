@@ -24,6 +24,8 @@ models/models_for_evaluations/dumped_models/{XGBoost,LogisticRegression}/<script
 
 `generate_plots.py` reuses these models by default. If a joblib is missing, that model is trained and saved automatically. Model scripts also accept `use_dumped_model=True` to load the dumped model instead of retraining.
 
+Per-play predictions follow the same split under `results/predictions/{XGBoost,LogisticRegression}/`.
+
 ## Evaluator flags
 
 `evaluator.ipynb` is controlled by three flags near the top:
@@ -40,7 +42,7 @@ Open `evaluator.ipynb` and run all cells, or run `python evaluator.py`. With the
 
 1. Reset `results/experiment_results.parquet` and clear old predictions/plots.
 2. Train and evaluate all 22 model scripts under `models/models_for_evaluations/`.
-3. Save per-play test predictions to `results/predictions/`.
+3. Save per-play test predictions to `results/predictions/{XGBoost,LogisticRegression}/`.
 4. Write `results/experiment_results.parquet` and `results/experiment_results.csv`.
 5. Write `results/pass_rate_results.parquet` and `.csv`.
 6. Generate calibration curves and confusion matrices in `results/plots/`.

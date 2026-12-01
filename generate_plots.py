@@ -110,7 +110,7 @@ def parse_args(argv=None):
     group.add_argument(
         "--use-saved-predictions",
         action="store_true",
-        help="Plot the existing results/predictions/ files without loading or training models.",
+        help="Plot the existing results/predictions/<model_type>/ files without loading or training models.",
     )
     return parser.parse_args(argv)
 
@@ -120,7 +120,7 @@ def main(argv=None) -> None:
 
     if args.use_saved_predictions:
         # Plot existing predictions without touching the models
-        print("Using saved predictions from results/predictions/")
+        print("Using saved predictions from results/predictions/<model_type>/")
     else:
         ensure_results_file()
         # Load dumped models by default; --run-models forces a fresh fit
