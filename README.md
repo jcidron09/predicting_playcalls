@@ -84,4 +84,6 @@ If a model has not been dumped yet, it is trained and saved automatically. The `
 - `wrangle_data_adjusted.ipynb` - rebuilds `data/wrangled_df_adjusted.parquet` from raw NFL data.
 - `wipe_results.ipynb` - resets `results/experiment_results.parquet` to an empty table.
 
-## __For clarity about how each individual model works, looking at the model_notebooks folder might be helpful.__ 
+## __For clarity about how each individual model works, looking at the model_notebooks folder might be helpful. While these do save to the same place as evaluator, they are not what evaluator uses to run. It uses the .py files.__ 
+
+## __If it is not clear, evaluator.py (or evaluator.ipynb if you prefer a jupyter notebook format) is the unified file to run.__ ##
